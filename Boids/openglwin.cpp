@@ -81,19 +81,6 @@ void main()
 }
 )";
 
-struct rectBackground
-{
-    float x,y;
-    float vx,vy;
-    float r,g,b;
-};
-
-struct BackgroundInstance {
-    float x, y;
-    float size;
-    float r, g, b;
-};
-
 // Vibe Coded helper function
 static double HueToRGB(double p, double q, double t) {
     if (t < 0.0) t += 1.0;
@@ -125,82 +112,6 @@ void HLStoRGB(double h, double l, double s,
     b = HueToRGB(p, q, h - 1.0 / 3.0);
 }
 
-void assignVelocityVectors(std::vector<std::vector<rectBackground>> &background, int i, int j) {
-    auto &cell = background[i][j];
-
-    float startVelocityScale = 0.003f;
-
-    cell.vx = (float)dis(gen) * startVelocityScale;
-    cell.vy = ((float)dis(gen) ) * startVelocityScale;
-
-
-    if (i == 0 && j == 0) {
-        cell.vx = (float)dis(gen) * startVelocityScale;
-        cell.vy = ((float)dis(gen) ) * startVelocityScale;
-    } else if (i == 0) {
-        auto &leftCell = background[i][j-1];
-        cell.vx = std::clamp(leftCell.vx + ((float)dis(gen) * neighborInfluenceScale), -backgroundStrength, backgroundStrength);
-        cell.vy = std::clamp(leftCell.vy + ((float)dis(gen) * neighborInfluenceScale), -backgroundStrength, backgroundStrength);
-    } else if (j == 0) {
-        auto &topCell = background[i-1][j];
-        cell.vx = std::clamp(topCell.vx + ((float)dis(gen) * neighborInfluenceScale), -backgroundStrength, backgroundStrength);
-        cell.vy = std::clamp(topCell.vy + ((float)dis(gen) * neighborInfluenceScale), -backgroundStrength, backgroundStrength);
-    } else {
-        auto &leftCell = background[i][j-1];
-        auto &topCell = background[i-1][j];
-        cell.vx = std::clamp(((topCell.vx + leftCell.vx) / 2.0f) + ((float)dis(gen) * neighborInfluenceScale), -backgroundStrength, backgroundStrength);
-        cell.vy = std::clamp(((topCell.vy + leftCell.vy) / 2.0f) + ((float)dis(gen) * neighborInfluenceScale), -backgroundStrength, backgroundStrength);
-    }
-}
-
-void blurVelocityVectors(std::vector<std::vector<rectBackground>> &background, int i, int j) {
-    auto &cell = background[i][j];
-    float sumVx = 0.0f, sumVy = 0.0f;
-    float outOfBoundsCount = 0.0f;
-    float numTotalParts = 18.0f;
-
-    for (int di = -1; di <= 1; ++di) {
-        for (int dj = -1; dj <= 1; ++dj) {
-            int ni = i + di, nj = j + dj;
-
-            bool isCenter = (di == 0 && dj == 0);
-            bool isBottomRight = (di >= 0 && dj >= 0);
-            float multi  = isCenter ? 4.0/numTotalParts : (isBottomRight ? 3.0/numTotalParts : 1.0/numTotalParts);
-
-            if (ni >= 0 && ni < background.size() && nj >= 0 && nj < background[0].size()) {
-                sumVx += background[ni][nj].vx * multi;
-                sumVy += background[ni][nj].vy * multi;
-            } else {
-                outOfBoundsCount += multi * numTotalParts; // Each missing neighbor would have contributed 1/16th to the sum
-            }
-        }
-    }
-
-    // If there are out of bounds neighbors, we need to scale up the sum to account for the missing contributions
-    if (outOfBoundsCount > 0) {
-        sumVx *= (numTotalParts / (numTotalParts - outOfBoundsCount));
-        sumVy *= (numTotalParts / (numTotalParts - outOfBoundsCount));       
-    }
-
-    background[i][j].vx = sumVx;
-    background[i][j].vy = sumVy;
-}
-
-// CALL THIS FUNCTION AFTER ASSIGNING VELOCITY VECTORS TO ENSURE COLOR VARIATION FOLLOWS VELOCITY VARIATION
-void assignColors(std::vector<std::vector<rectBackground>> &background, int i, int j) {
-    auto &cell = background[i][j];
-    double r,g,b;
-    
-    double speed = sqrt(cell.vx * cell.vx + cell.vy * cell.vy);
-    double hue = fmod((atan2(cell.vy, cell.vx) * 180.0 / 3.14159265) + 360.0, 360.0);
-    double lightness = std::clamp(0.5, 0.0, 1.0); // Adjust multiplier for more/less contrast
-    double saturation = std::clamp(speed*contrastMultiplier, 0.0, 1.0); // Fixed saturation for vibrant colors
-    HLStoRGB(hue, lightness, saturation, r, g, b);
-    cell.r = (float)r;
-    cell.g = (float)g;
-    cell.b = (float)b;
-}
-
 struct Drop
 {
     float x,y;
@@ -216,30 +127,6 @@ struct DropInstance
     float r,g,b;
 };
 
-std::vector<std::vector<rectBackground>> getBackground(int count) {
-    std::vector<std::vector<rectBackground>> background(count, std::vector<rectBackground>(count));
-
-    for (int i = 0; i < count; ++i) {
-        for (int j = 0; j < count; ++j) {
-            background[i][j].x  = (float)i / (float)count * 2.0f - 1.0f;
-            background[i][j].y  = (float)j / (float)count * 2.0f - 1.0f;
-            // Assign Velocity Vectors
-            assignVelocityVectors(background, i, j);
-        }
-    }
-
-    for (int i = 0; i < count; ++i) {
-        for (int j = 0; j < count; ++j) {
-            blurVelocityVectors(background, i, j);
-
-            // Assign Colors 
-            // assignColors(background, i, j);
-        }
-    }
-
-    return background;
-}
-
 void assignDropColor(Drop &d) {
     double r,g,b;
 
@@ -251,21 +138,6 @@ void assignDropColor(Drop &d) {
     d.r = (float)r;
     d.g = (float)g;
     d.b = (float)b;
-}
-
-void addBackgroundVariation(const std::vector<std::vector<rectBackground>>& background, float *vx, float *vy, float x, float y, int count) {
-    int i = (int)floor((x + 1.0f) / 2.0f * count);
-    int j = (int)floor((y + 1.0f) / 2.0f * count);
-
-    i = std::clamp(i, 0, count - 1);
-    j = std::clamp(j, 0, count - 1);
-
-    *vx = *vx + background[i][j].vx;
-    *vy = *vy + background[i][j].vy;
-}
-
-void addGravity(float *vx, float *vy, float time) {
-    *vy -= gravityStrength * time;
 }
 
 float getDropDistance(Drop d, Drop comp) 
@@ -410,10 +282,8 @@ void centerBoid(Drop &d, const std::vector<Drop>& drops, float centerFactor, flo
     d.vy += (y_av - d.y) * centerFactor;
 }
 
-void updateDrop(Drop &d, const std::vector<std::vector<rectBackground>>& background, std::vector<Drop> drops,  float time)
+void updateDrop(Drop &d, std::vector<Drop> drops,  float time)
 {
-    // addBackgroundVariation(background, &d.vx, &d.vy, d.x, d.y, backgroundCount);
-    // addGravity(&d.vx, &d.vy, time);
     assignDropColor(d);
     getnClosestDrops(d, drops, numNeighborsInfluencing);
     adjustBoidDirection(d, drops, numNeighborsInfluencing, dropNeighborInfluenceScale);
@@ -450,80 +320,8 @@ float vertices[] = {
      0.0f,  0.5f, 0.0f
 };  
 
-void displayBackground(const std::vector<std::vector<rectBackground>>& background, GLuint VAO, GLuint& bgVAO, GLuint& bgQuadVBO, GLuint& bgInstanceVBO, int& bgTotal) {
-    float quadVerts[] = {
-        -0.5f, -0.5f,
-        0.5f, -0.5f,
-        0.5f,  0.5f,
-        0.5f,  0.5f,
-        -0.5f,  0.5f,
-        -0.5f, -0.5f,
-    };
-
-    bgTotal = backgroundCount * backgroundCount;
-
-    glGenVertexArrays(1, &bgVAO);
-    glBindVertexArray(bgVAO);
-
-    // Shape geometry
-    glGenBuffers(1, &bgQuadVBO);
-    glBindBuffer(GL_ARRAY_BUFFER, bgQuadVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(quadVerts), quadVerts, GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
-    glEnableVertexAttribArray(0);
-
-    // Instance data
-    glGenBuffers(1, &bgInstanceVBO);
-    glBindBuffer(GL_ARRAY_BUFFER, bgInstanceVBO);
-    glBufferData(GL_ARRAY_BUFFER, bgTotal * sizeof(BackgroundInstance), nullptr, GL_DYNAMIC_DRAW);
-
-    // x, y
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(BackgroundInstance), (void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribDivisor(1, 1);
-
-    // size (reusing iRadius slot)
-    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(BackgroundInstance), (void*)8);
-    glEnableVertexAttribArray(2);
-    glVertexAttribDivisor(2, 1);
-
-    // r, g, b
-    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(BackgroundInstance), (void*)12);
-    glEnableVertexAttribArray(3);
-    glVertexAttribDivisor(3, 1);
-
-    glBindVertexArray(0);
-
-    float cellSize = 2.0f / backgroundCount;
-    std::vector<BackgroundInstance> bgInstances;
-    bgInstances.reserve(bgTotal);
-
-    float halfCell = cellSize / 2.0f;
-
-    for (int i = 0; i < backgroundCount; ++i)
-        for (int j = 0; j < backgroundCount; ++j)
-            bgInstances.push_back({
-                background[i][j].x + halfCell, 
-                background[i][j].y + halfCell,
-                cellSize,
-                background[i][j].r,
-                background[i][j].g,
-                background[i][j].b
-            });
-
-    glBindVertexArray(VAO);
-
-    glBindBuffer(GL_ARRAY_BUFFER, bgInstanceVBO);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, bgInstances.size() * sizeof(BackgroundInstance), bgInstances.data());
-}
-
-void processInput(GLFWwindow *window, std::vector<std::vector<rectBackground>>& background, GLuint VAO, GLuint& bgVAO, GLuint& bgQuadVBO, GLuint& bgInstanceVBO, int& bgTotal)
+void processInput(GLFWwindow *window, GLuint VAO)
 {
-    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) {
-        background = getBackground(backgroundCount);
-        displayBackground(background, VAO, bgVAO, bgQuadVBO, bgInstanceVBO, bgTotal);
-    }
-
     if(glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
 }
@@ -556,7 +354,7 @@ int main(void)
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
     /* Create a windowed mode window and its OpenGL context */
-    window = glfwCreateWindow(mode->width, mode->height, "Potato (Full Screen)", NULL, NULL);
+    window = glfwCreateWindow(mode->width, mode->height, "BOIDS (Full Screen)", NULL, NULL);
     if (!window)
     {
         glfwTerminate();
@@ -635,14 +433,6 @@ int main(void)
         invAspect,     0.0f,
     };
 
-    // Initialize background squares
-    std::vector<std::vector<rectBackground>> background = getBackground(backgroundCount);
-
-    GLuint bgVAO, bgQuadVBO, bgInstanceVBO;
-    int bgTotal;
-
-    displayBackground(background, VAO, bgVAO, bgQuadVBO, bgInstanceVBO, bgTotal);
-
     GLuint circleVBO;
     glGenBuffers(1, &circleVBO);
     glBindBuffer(GL_ARRAY_BUFFER, circleVBO);
@@ -690,7 +480,7 @@ int main(void)
     {
         auto frameStart = std::chrono::high_resolution_clock::now();
 
-        processInput(window, background, VAO, bgVAO, bgQuadVBO, bgInstanceVBO, bgTotal);
+        processInput(window, VAO);
 
         /* Render here */
         glClear(GL_COLOR_BUFFER_BIT);
@@ -700,15 +490,13 @@ int main(void)
         lastFrameStart = frameStart;
 
         for (int i = 0; i < dropCount; ++i) {
-            updateDrop(drops[i], background, drops, (float) dt);
+            updateDrop(drops[i], drops, (float) dt);
 
             dropInstances[i] = {drops[i].x, drops[i].y, drops[i].radius, drops[i].r, drops[i].g, drops[i].b};
         }
 
         // Draw Background squares first
         glUseProgram(shaderProgram); // same shader works fine
-        glBindVertexArray(bgVAO);
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, bgTotal);
 
         glBindVertexArray(VAO); // ✅ switch to drop VAO
         glBindBuffer(GL_ARRAY_BUFFER, instanceVBO);
@@ -723,9 +511,6 @@ int main(void)
         glfwPollEvents();
     }
 
-    glDeleteBuffers(1, &bgQuadVBO);
-    glDeleteBuffers(1, &bgInstanceVBO);
-    glDeleteVertexArrays(1, &bgVAO);
     glfwDestroyWindow(window);
     glfwTerminate();
     return 0;
